@@ -151,7 +151,18 @@ describe("Ironwall React Frontend", () => {
 
     const downloadLink = screen.getByRole("link", { name: /download nftables\.conf/i });
     expect(downloadLink).toHaveAttribute("href", "/api/v1/admin/servers/1/download");
-    expect(screen.getByText(/sudo nft -c -f \/tmp\/nftables\.conf\.new/i)).toBeInTheDocument();
+    const commandBox = screen.getByText(/sudo nft -c -f \/tmp\/nftables\.conf\.new/i);
+    expect(commandBox).toBeInTheDocument();
+    expect(commandBox.textContent).toContain(
+      "sudo cp -p /etc/nftables.conf /etc/nftables.conf.bak"
+    );
+    expect(commandBox.textContent).toContain(
+      "sudo install -o root -g root -m 0755 /tmp/nftables.conf.new /etc/nftables.conf"
+    );
+    expect(commandBox.textContent).toContain("rm -f /tmp/nftables.conf.new");
+    expect(commandBox.textContent).not.toContain(
+      "mv /tmp/nftables.conf.new /etc/nftables.conf"
+    );
   });
 
   it("shows default ports and feature flags in Register Server modal", () => {

@@ -1798,3 +1798,47 @@ async fn pull_command_prefers_public_url_over_request_headers() {
         "expected IRONWALL_PUBLIC_URL with trimmed slash, got: {reg_cmd}"
     );
 }
+
+#[tokio::test]
+async fn pull_command_preserves_root_ownership_and_0755_permissions() {
+    let (_repo, app) = setup_app().await;
+    let (cookie, csrf) = login_json(&app).await;
+
+    let reg = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/admin/servers")
+                .header(header::COOKIE, &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "name": "perm-01", "hostname": "perm-01.internal" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reg.status(), StatusCode::CREATED);
+    let reg_json = read_json(reg).await;
+    let reg_cmd = reg_json["pull_command"].as_str().unwrap();
+
+    assert!(
+        reg_cmd.contains("sudo cp -p /etc/nftables.conf /etc/nftables.conf.bak"),
+        "expected cp -p backup in pull_command, got: {reg_cmd}"
+    );
+    assert!(
+        reg_cmd.contains(
+            "sudo install -o root -g root -m 0755 /tmp/nftables.conf.new /etc/nftables.conf"
+        ),
+        "expected install -o root -g root -m 0755 in pull_command, got: {reg_cmd}"
+    );
+    assert!(
+        reg_cmd.contains("rm -f /tmp/nftables.conf.new"),
+        "expected cleanup rm -f /tmp/nftables.conf.new in pull_command, got: {reg_cmd}"
+    );
+    assert!(
+        !reg_cmd.contains("mv /tmp/nftables.conf.new /etc/nftables.conf"),
+        "pull_command must not use mv /tmp/nftables.conf.new /etc/nftables.conf, got: {reg_cmd}"
+    );
+}

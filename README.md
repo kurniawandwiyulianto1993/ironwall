@@ -90,8 +90,9 @@ curl -fsSL -H "Authorization: Bearer <SERVER_TOKEN>" \
   https://ironwall.example.internal/api/v1/pull/nftables.conf \
   -o /tmp/nftables.conf.new && \
 sudo nft -c -f /tmp/nftables.conf.new && \
-sudo cp /etc/nftables.conf /etc/nftables.conf.bak && \
-sudo mv /tmp/nftables.conf.new /etc/nftables.conf && \
+sudo cp -p /etc/nftables.conf /etc/nftables.conf.bak && \
+sudo install -o root -g root -m 0755 /tmp/nftables.conf.new /etc/nftables.conf && \
+rm -f /tmp/nftables.conf.new && \
 sudo nft -f /etc/nftables.conf
 ```
 
