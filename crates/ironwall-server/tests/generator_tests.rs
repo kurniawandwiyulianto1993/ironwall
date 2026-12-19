@@ -79,6 +79,7 @@ fn renders_web_server_profile_matching_baseline_structure() {
     assert!(conf.contains("type filter hook input priority filter; policy drop;"));
     assert!(conf.contains("ct state established,related accept"));
     assert!(conf.contains("ct state invalid drop"));
+    assert!(conf.contains("meta nfproto ipv4 udp sport 67 udp dport 68 accept"));
     assert!(conf.contains("ip saddr @banned_ips meta l4proto tcp reject with tcp reset"));
     assert!(conf.contains(
         "tcp dport @internal_tcp_ports limit rate 10/minute log prefix \"nft-internal-deny: \""
@@ -182,6 +183,62 @@ fn renders_bastion_profile_with_custom_ports_and_public_udp() {
     assert!(conf.contains("udp dport @public_udp_ports accept"));
     assert!(conf.contains("set bastion_ips {"));
     assert!(conf.contains("elements = { 203.0.113.50 }"));
+}
+
+#[test]
+fn includes_permanent_dhcpv4_client_rule_in_input_chain_across_profiles() {
+    let empty = resolve_server_sets(&[]).unwrap();
+    let dhcp_rule = "meta nfproto ipv4 udp sport 67 udp dport 68 accept";
+
+    let profiles = [
+        ServerConfigProfile::default(),
+        ServerConfigProfile {
+            enable_public_udp: false,
+            enable_port_knock: false,
+            enable_trap_ban: false,
+            ..ServerConfigProfile::default()
+        },
+        ServerConfigProfile {
+            enable_public_udp: true,
+            enable_port_knock: true,
+            enable_trap_ban: true,
+            ..ServerConfigProfile::default()
+        },
+    ];
+
+    for profile in profiles {
+        let conf = render_nftables_conf(&profile, &empty).unwrap();
+
+        let input_start = conf
+            .find("chain input {")
+            .expect("chain input should exist");
+        let forward_start = conf
+            .find("chain forward {")
+            .expect("chain forward should exist");
+        let input_chain = &conf[input_start..forward_start];
+
+        let icmpv6_pos = input_chain
+            .find("nd-neighbor-advert")
+            .expect("ICMPv6 block should exist in chain input");
+        let dhcp_pos = input_chain
+            .find(dhcp_rule)
+            .expect("DHCPv4 client rule should exist in chain input");
+        let next_rule_marker = if profile.enable_port_knock {
+            "ip saddr @knock_allowed_ips tcp dport { $SSH_PORT, $SSH_KNOCK_PORT } accept"
+        } else {
+            "ip saddr @staff_ips tcp dport $SSH_PORT accept"
+        };
+        let next_rule_pos = input_chain
+            .find(next_rule_marker)
+            .expect("SSH or port-knocking rule should exist in chain input");
+
+        assert!(
+            icmpv6_pos < dhcp_pos && dhcp_pos < next_rule_pos,
+            "DHCPv4 rule must appear after ICMPv6 block and before port-knocking/SSH rules"
+        );
+        assert!(!conf.contains("udp sport 547"));
+        assert!(!conf.contains("udp dport 546"));
+    }
 }
 
 #[test]
