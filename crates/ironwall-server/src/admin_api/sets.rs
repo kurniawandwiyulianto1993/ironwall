@@ -167,6 +167,14 @@ pub(super) async fn set_catalog(
                 example: "23 or 3389",
                 nft_sets: &["trap_tcp_ports"],
             },
+            SetCatalogItem {
+                key: "blocked",
+                label: "Blocked IPs / CIDRs (Permanent)",
+                description: "Permanent static IPv4/IPv6 addresses or CIDR ranges silently dropped before all other rules (including established connections).",
+                value_kind: "ip_or_cidr",
+                example: "198.51.100.0/24 or 2001:db8:bad::/48",
+                nft_sets: &["blocked_ips", "blocked_ipv6"],
+            },
         ],
     }))
 }

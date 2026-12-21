@@ -250,3 +250,74 @@ fn rejects_zero_port_in_server_profile() {
     let empty = resolve_server_sets(&[]).unwrap();
     assert!(render_nftables_conf(&bad, &empty).is_err());
 }
+
+#[test]
+fn renders_permanent_blocked_sets_and_early_drop_rules_independent_of_trap_ban() {
+    let profile = ServerConfigProfile {
+        enable_trap_ban: false,
+        enable_port_knock: false,
+        enable_public_udp: false,
+        ..ServerConfigProfile::default()
+    };
+
+    let entries = vec![
+        ScopedSetEntry {
+            scope: EntryScope::Global,
+            set: LogicalSet::Blocked,
+            value: "198.51.100.0/24".to_string(),
+            action: EntryAction::Include,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Global,
+            set: LogicalSet::Blocked,
+            value: "203.0.113.99".to_string(),
+            action: EntryAction::Include,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Group(1),
+            set: LogicalSet::Blocked,
+            value: "2001:db8:bad::/48".to_string(),
+            action: EntryAction::Include,
+        },
+    ];
+
+    let resolved = resolve_server_sets(&entries).unwrap();
+    let conf = render_nftables_conf(&profile, &resolved).unwrap();
+
+    // Independent of enable_trap_ban: banned_ips is omitted, blocked_ips/blocked_ipv6 remain
+    assert!(!conf.contains("set banned_ips {"));
+    assert!(conf.contains(
+        "    set blocked_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 198.51.100.0/24, 203.0.113.99 }\n    }"
+    ));
+    assert!(conf.contains(
+        "    set blocked_ipv6 {\n        type ipv6_addr\n        flags interval\n        elements = { 2001:db8:bad::/48 }\n    }"
+    ));
+
+    let input_start = conf
+        .find("chain input {")
+        .expect("chain input should exist");
+    let forward_start = conf
+        .find("chain forward {")
+        .expect("chain forward should exist");
+    let input_chain = &conf[input_start..forward_start];
+
+    let lo_pos = input_chain
+        .find(r#"iif "lo" accept"#)
+        .expect("loopback rule should exist");
+    let blocked_v4_pos = input_chain
+        .find("ip saddr @blocked_ips drop")
+        .expect("blocked_ips drop rule should exist");
+    let blocked_v6_pos = input_chain
+        .find("ip6 saddr @blocked_ipv6 drop")
+        .expect("blocked_ipv6 drop rule should exist");
+    let established_pos = input_chain
+        .find("ct state established,related accept")
+        .expect("established,related rule should exist");
+
+    assert!(
+        lo_pos < blocked_v4_pos
+            && blocked_v4_pos < blocked_v6_pos
+            && blocked_v6_pos < established_pos,
+        "blocked_ips/blocked_ipv6 drop rules must appear right after iif \"lo\" accept and before ct state established,related accept"
+    );
+}

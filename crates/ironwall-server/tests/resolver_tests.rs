@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::str::FromStr;
+
 use ironwall_server::resolver::{
     resolve_server_sets, EntryAction, EntryScope, LogicalSet, ScopedSetEntry,
 };
@@ -162,4 +164,72 @@ fn rejects_invalid_or_injection_entry_values() {
     }];
 
     assert!(resolve_server_sets(&entries).is_err());
+}
+
+#[test]
+fn resolves_blocked_set_ipv4_ipv6_auto_split_cidr_and_3_layer_inheritance() {
+    assert_eq!(
+        LogicalSet::from_str("blocked").unwrap(),
+        LogicalSet::Blocked
+    );
+    assert_eq!(
+        LogicalSet::from_str("blocked_ips").unwrap(),
+        LogicalSet::Blocked
+    );
+    assert_eq!(
+        LogicalSet::from_str("blocked_ipv6").unwrap(),
+        LogicalSet::Blocked
+    );
+
+    let entries = vec![
+        ScopedSetEntry {
+            scope: EntryScope::Global,
+            set: LogicalSet::Blocked,
+            value: "198.51.100.42/24".to_string(), // normalizes to 198.51.100.0/24
+            action: EntryAction::Include,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Global,
+            set: LogicalSet::Blocked,
+            value: "203.0.113.77".to_string(),
+            action: EntryAction::Include,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Group(3),
+            set: LogicalSet::Blocked,
+            value: "2001:0db8:dead::0001".to_string(), // normalizes to 2001:db8:dead::1
+            action: EntryAction::Include,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Group(3),
+            set: LogicalSet::Blocked,
+            value: "2001:db8:beef::/48".to_string(),
+            action: EntryAction::Include,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Server(12),
+            set: LogicalSet::Blocked,
+            value: "203.0.113.77".to_string(), // server-level exclude override
+            action: EntryAction::Exclude,
+        },
+        ScopedSetEntry {
+            scope: EntryScope::Server(12),
+            set: LogicalSet::Blocked,
+            value: "192.0.2.9".to_string(),
+            action: EntryAction::Include,
+        },
+    ];
+
+    let resolved = resolve_server_sets(&entries).unwrap();
+    assert_eq!(
+        resolved.elements(SetName::BlockedIps),
+        vec!["192.0.2.9".to_string(), "198.51.100.0/24".to_string()]
+    );
+    assert_eq!(
+        resolved.elements(SetName::BlockedIpv6),
+        vec![
+            "2001:db8:beef::/48".to_string(),
+            "2001:db8:dead::1".to_string()
+        ]
+    );
 }

@@ -81,6 +81,8 @@ pub fn render_nftables_conf(
         internal_client_ipv6 => sets.elements(SetName::InternalClientIpv6),
         internal_tcp_ports => sets.elements(SetName::InternalTcpPorts),
         trap_tcp_ports => sets.elements(SetName::TrapTcpPorts),
+        blocked_ips => sets.elements(SetName::BlockedIps),
+        blocked_ipv6 => sets.elements(SetName::BlockedIpv6),
     })?;
 
     Ok(format!("{rendered}\n"))

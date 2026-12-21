@@ -78,8 +78,9 @@ pub fn validate_ip_or_cidr(input: &str) -> Result<ValidatedIpEntry, ValidationEr
 
     if input.contains('/') {
         let net: IpNet = input
-            .parse()
-            .map_err(|_| ValidationError::InvalidIpOrCidr(input.to_string()))?;
+            .parse::<IpNet>()
+            .map_err(|_| ValidationError::InvalidIpOrCidr(input.to_string()))?
+            .trunc();
         let family = match net {
             IpNet::V4(_) => IpFamily::Ipv4,
             IpNet::V6(_) => IpFamily::Ipv6,

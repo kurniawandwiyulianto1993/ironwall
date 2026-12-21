@@ -22,6 +22,8 @@ pub const MANAGED_SETS: &[SetName] = &[
     SetName::InternalClientIpv6,
     SetName::InternalTcpPorts,
     SetName::TrapTcpPorts,
+    SetName::BlockedIps,
+    SetName::BlockedIpv6,
 ];
 
 /// Scope layer in the 3-tier inheritance hierarchy: Global -> Group -> Server.
@@ -52,6 +54,7 @@ pub enum LogicalSet {
     MetricsTcpPorts,
     InternalTcpPorts,
     TrapTcpPorts,
+    Blocked,
 }
 
 impl LogicalSet {
@@ -102,6 +105,14 @@ impl LogicalSet {
                 };
                 Ok((target, parsed.canonical))
             }
+            Self::Blocked => {
+                let parsed = validate_ip_or_cidr(raw)?;
+                let target = match parsed.family {
+                    IpFamily::Ipv4 => SetName::BlockedIps,
+                    IpFamily::Ipv6 => SetName::BlockedIpv6,
+                };
+                Ok((target, parsed.canonical))
+            }
             Self::PublicTcpPorts => Ok((
                 SetName::PublicTcpPorts,
                 validate_port_spec(raw)?.canonical(),
@@ -140,6 +151,7 @@ impl FromStr for LogicalSet {
             "metrics_tcp_ports" => Ok(Self::MetricsTcpPorts),
             "internal_tcp_ports" => Ok(Self::InternalTcpPorts),
             "trap_tcp_ports" => Ok(Self::TrapTcpPorts),
+            "blocked" | "blocked_ips" | "blocked_ipv6" => Ok(Self::Blocked),
             other => Err(ResolverError::UnknownLogicalSet(other.to_string())),
         }
     }

@@ -49,6 +49,8 @@ pub enum SetName {
     KnockAllowedIpv6,
     BannedIps,
     BannedIpv6,
+    BlockedIps,
+    BlockedIpv6,
 }
 
 impl SetName {
@@ -74,6 +76,8 @@ impl SetName {
             Self::KnockAllowedIpv6 => "knock_allowed_ipv6",
             Self::BannedIps => "banned_ips",
             Self::BannedIpv6 => "banned_ipv6",
+            Self::BlockedIps => "blocked_ips",
+            Self::BlockedIpv6 => "blocked_ipv6",
         }
     }
 
@@ -91,14 +95,16 @@ impl SetName {
             | Self::MonitoringIps
             | Self::InternalClientIps
             | Self::KnockAllowedIps
-            | Self::BannedIps => SetKind::Ipv4,
+            | Self::BannedIps
+            | Self::BlockedIps => SetKind::Ipv4,
             Self::StaffIpv6
             | Self::OfficeIpv6
             | Self::BastionIpv6
             | Self::MonitoringIpv6
             | Self::InternalClientIpv6
             | Self::KnockAllowedIpv6
-            | Self::BannedIpv6 => SetKind::Ipv6,
+            | Self::BannedIpv6
+            | Self::BlockedIpv6 => SetKind::Ipv6,
         }
     }
 }
@@ -133,6 +139,8 @@ impl FromStr for SetName {
             "knock_allowed_ipv6" => Ok(Self::KnockAllowedIpv6),
             "banned_ips" => Ok(Self::BannedIps),
             "banned_ipv6" => Ok(Self::BannedIpv6),
+            "blocked_ips" => Ok(Self::BlockedIps),
+            "blocked_ipv6" => Ok(Self::BlockedIpv6),
             other => Err(ParseSetNameError(other.to_string())),
         }
     }
