@@ -115,6 +115,21 @@ table inet filter {
         elements = { {{ internal_tcp_ports | join(", ") }} }
         {%- endif %}
     }
+
+    set blocked_ips {
+        type ipv4_addr
+        flags interval
+        {%- if blocked_ips %}
+        elements = { {{ blocked_ips | join(", ") }} }
+        {%- endif %}
+    }
+    set blocked_ipv6 {
+        type ipv6_addr
+        flags interval
+        {%- if blocked_ipv6 %}
+        elements = { {{ blocked_ipv6 | join(", ") }} }
+        {%- endif %}
+    }
 {% if enable_port_knock %}
     set knock_stage1 {
         type ipv4_addr
@@ -194,6 +209,8 @@ table inet filter {
         type filter hook input priority filter; policy drop;
 
         iif "lo" accept
+        ip saddr @blocked_ips drop
+        ip6 saddr @blocked_ipv6 drop
         ct state established,related accept
         ct state invalid drop
 {% if enable_trap_ban %}

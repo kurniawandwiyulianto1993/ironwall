@@ -42,6 +42,8 @@ fn set_name_display_and_from_str_roundtrip() {
         ),
         (SetName::BannedIps, "banned_ips", SetKind::Ipv4),
         (SetName::BannedIpv6, "banned_ipv6", SetKind::Ipv6),
+        (SetName::BlockedIps, "blocked_ips", SetKind::Ipv4),
+        (SetName::BlockedIpv6, "blocked_ipv6", SetKind::Ipv6),
     ];
 
     for (variant, expected_name, expected_kind) in all {

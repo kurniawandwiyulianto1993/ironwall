@@ -17,6 +17,10 @@ fn accepts_ipv4_cidr_and_normalizes_network() {
     let entry = validate_ip_or_cidr("192.168.10.0/24").unwrap();
     assert_eq!(entry.family, IpFamily::Ipv4);
     assert_eq!(entry.canonical, "192.168.10.0/24");
+
+    let host_bits = validate_ip_or_cidr("192.168.10.42/24").unwrap();
+    assert_eq!(host_bits.family, IpFamily::Ipv4);
+    assert_eq!(host_bits.canonical, "192.168.10.0/24");
 }
 
 #[test]

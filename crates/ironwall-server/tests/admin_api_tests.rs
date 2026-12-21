@@ -286,8 +286,9 @@ async fn admin_api_servers_groups_sets_preview_publish_download_rollback_and_aud
     )
     .await;
     let sets_meta = catalog["sets"].as_array().unwrap();
-    assert_eq!(sets_meta.len(), 10);
+    assert_eq!(sets_meta.len(), 11);
     assert!(sets_meta.iter().any(|s| s["key"] == "staff"));
+    assert!(sets_meta.iter().any(|s| s["key"] == "blocked"));
 
     // 4. Create & list & delete set entry
     let add_set = app
@@ -1841,4 +1842,198 @@ async fn pull_command_preserves_root_ownership_and_0755_permissions() {
         !reg_cmd.contains("mv /tmp/nftables.conf.new /etc/nftables.conf"),
         "pull_command must not use mv /tmp/nftables.conf.new /etc/nftables.conf, got: {reg_cmd}"
     );
+}
+
+#[tokio::test]
+async fn admin_api_permanent_blocked_set_crud_inheritance_preview_and_download() {
+    let (repo, app) = setup_app().await;
+    let (cookie, csrf) = login_json(&app).await;
+
+    // 1. Verify `blocked` appears in set-catalog with expected metadata
+    let catalog = read_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/admin/set-catalog")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let blocked_meta = catalog["sets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "blocked")
+        .expect("blocked set must be registered in set-catalog");
+    assert_eq!(blocked_meta["value_kind"], "ip_or_cidr");
+    assert_eq!(
+        blocked_meta["nft_sets"],
+        json!(["blocked_ips", "blocked_ipv6"])
+    );
+
+    // 2. Create group and server assigned to that group (with trap_ban disabled to confirm independence)
+    let group = repo
+        .create_group(NewGroup {
+            name: "edge-block-test".to_string(),
+            description: Some("Blocklist test group".to_string()),
+        })
+        .await
+        .unwrap();
+
+    let reg = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/admin/servers")
+                .header(header::COOKIE, &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": "edge-blk-01",
+                        "hostname": "edge-blk-01.internal",
+                        "group_id": group.id,
+                        "enable_trap_ban": false
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reg.status(), StatusCode::CREATED);
+    let server_id = read_json(reg).await["server_id"].as_i64().unwrap();
+
+    // 3. Add Global, Group, and Server blocked entries (including a server-level exclude override)
+    let create_entry = |payload: Value| {
+        let app = app.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        async move {
+            let res = app
+                .oneshot(
+                    Request::builder()
+                        .method(Method::POST)
+                        .uri("/api/v1/admin/sets")
+                        .header(header::COOKIE, &cookie)
+                        .header("X-CSRF-Token", &csrf)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::CREATED);
+            read_json(res).await["entry"]["id"].as_i64().unwrap()
+        }
+    };
+
+    let _global_cidr = create_entry(json!({
+        "scope": "global",
+        "scope_id": null,
+        "set_name": "blocked",
+        "value": "198.51.100.42/24",
+        "action": "include",
+        "label": "Known scanner subnet"
+    }))
+    .await;
+    let _global_ip = create_entry(json!({
+        "scope": "global",
+        "scope_id": null,
+        "set_name": "blocked",
+        "value": "203.0.113.55",
+        "action": "include",
+        "label": "Temporarily exempted on edge-blk-01"
+    }))
+    .await;
+    let _group_v6 = create_entry(json!({
+        "scope": "group",
+        "scope_id": group.id,
+        "set_name": "blocked",
+        "value": "2001:db8:bad::/48",
+        "action": "include",
+        "label": "Abusive IPv6 range"
+    }))
+    .await;
+    let _server_exclude = create_entry(json!({
+        "scope": "server",
+        "scope_id": server_id,
+        "set_name": "blocked",
+        "value": "203.0.113.55",
+        "action": "exclude",
+        "label": "Allow on this node"
+    }))
+    .await;
+    let server_temp_id = create_entry(json!({
+        "scope": "server",
+        "scope_id": server_id,
+        "set_name": "blocked",
+        "value": "192.0.2.88",
+        "action": "include",
+        "label": "Temporary block to delete"
+    }))
+    .await;
+
+    // 4. Delete the temporary server entry via DELETE /api/v1/admin/sets/{id}
+    let del_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!("/api/v1/admin/sets/{server_temp_id}"))
+                .header(header::COOKIE, &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+
+    // 5. Verify preview & draft download render blocked_ips/blocked_ipv6 and early drop rules
+    let preview = read_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/admin/servers/{server_id}/preview"))
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let rendered = preview["rendered_conf"].as_str().unwrap();
+    assert!(rendered.contains("set blocked_ips {"));
+    assert!(rendered.contains("elements = { 198.51.100.0/24 }"));
+    assert!(!rendered.contains("203.0.113.55"));
+    assert!(!rendered.contains("192.0.2.88"));
+    assert!(rendered.contains("set blocked_ipv6 {"));
+    assert!(rendered.contains("elements = { 2001:db8:bad::/48 }"));
+    assert!(rendered.contains("ip saddr @blocked_ips drop"));
+    assert!(rendered.contains("ip6 saddr @blocked_ipv6 drop"));
+
+    let dl = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/admin/servers/{server_id}/download?source=draft"
+                ))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dl.status(), StatusCode::OK);
+    let dl_text =
+        String::from_utf8(dl.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(dl_text.contains("elements = { 198.51.100.0/24 }"));
+    assert!(dl_text.contains("ip saddr @blocked_ips drop"));
 }

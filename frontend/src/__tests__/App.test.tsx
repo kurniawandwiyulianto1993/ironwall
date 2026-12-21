@@ -24,6 +24,14 @@ const sampleCatalog: SetCatalogItem[] = [
     example: "443",
     nft_sets: ["public_tcp_ports"],
   },
+  {
+    key: "blocked",
+    label: "Blocked IPs / CIDRs (Permanent)",
+    description: "Permanent static IPv4/IPv6 addresses or CIDR ranges silently dropped before all other rules.",
+    value_kind: "ip_or_cidr",
+    example: "198.51.100.0/24 or 2001:db8:bad::/48",
+    nft_sets: ["blocked_ips", "blocked_ipv6"],
+  },
 ];
 
 const sampleServers: ServerItem[] = [
@@ -587,5 +595,72 @@ describe("Ironwall React Frontend", () => {
         screen.getByText(/https:\/\/fw\.company\.net\/api\/v1\/pull\/nftables\.conf/)
       ).toBeInTheDocument();
     });
+  });
+
+  it("allows selecting and submitting permanent blocked IP/CIDR entries in SetsPage", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      text: async () =>
+        JSON.stringify({
+          entry: {
+            id: 42,
+            scope: "global",
+            scope_id: null,
+            set_name: "blocked",
+            value: "198.51.100.0/24",
+            action: "include",
+            label: "Scanner subnet",
+            created_at: 1765800000,
+          },
+        }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const notify = vi.fn();
+
+    render(
+      <SetsPage
+        catalog={sampleCatalog}
+        entries={[]}
+        servers={sampleServers}
+        groups={sampleGroups}
+        onRefresh={onRefresh}
+        notify={notify}
+      />
+    );
+
+    const setSelect = screen.getByLabelText(/set name/i);
+    fireEvent.change(setSelect, { target: { value: "blocked" } });
+    expect(
+      screen.getByText(/permanent static ipv4\/ipv6 addresses or cidr ranges/i)
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/value/i), {
+      target: { value: "198.51.100.0/24" },
+    });
+    fireEvent.change(screen.getByLabelText(/label/i), {
+      target: { value: "Scanner subnet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /add entry/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/admin/sets",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            scope: "global",
+            scope_id: null,
+            set_name: "blocked",
+            value: "198.51.100.0/24",
+            action: "include",
+            label: "Scanner subnet",
+          }),
+        })
+      );
+    });
+    expect(onRefresh).toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith("success", expect.stringContaining("blocked"));
   });
 });
