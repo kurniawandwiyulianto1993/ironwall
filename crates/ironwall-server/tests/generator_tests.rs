@@ -321,3 +321,23 @@ fn renders_permanent_blocked_sets_and_early_drop_rules_independent_of_trap_ban()
         "blocked_ips/blocked_ipv6 drop rules must appear right after iif \"lo\" accept and before ct state established,related accept"
     );
 }
+
+#[test]
+fn uses_one_hour_timeout_for_trap_auto_ban_sets_and_rules() {
+    let profile = ServerConfigProfile {
+        enable_trap_ban: true,
+        ..ServerConfigProfile::default()
+    };
+    let empty = resolve_server_sets(&[]).unwrap();
+    let conf = render_nftables_conf(&profile, &empty).unwrap();
+
+    assert!(conf.contains(
+        "    set banned_ips {\n        type ipv4_addr\n        flags dynamic, timeout\n        timeout 1h\n    }"
+    ));
+    assert!(conf.contains(
+        "    set banned_ipv6 {\n        type ipv6_addr\n        flags dynamic, timeout\n        timeout 1h\n    }"
+    ));
+    assert!(conf.contains("add @banned_ips { ip saddr timeout 1h }"));
+    assert!(conf.contains("add @banned_ipv6 { ip6 saddr timeout 1h }"));
+    assert!(!conf.contains("timeout 8m"));
+}

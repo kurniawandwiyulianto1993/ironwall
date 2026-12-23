@@ -183,12 +183,12 @@ table inet filter {
     set banned_ips {
         type ipv4_addr
         flags dynamic, timeout
-        timeout 8m
+        timeout 1h
     }
     set banned_ipv6 {
         type ipv6_addr
         flags dynamic, timeout
-        timeout 8m
+        timeout 1h
     }
 {% endif %}{% if enable_port_knock %}
     chain port_knock {
@@ -275,9 +275,9 @@ table inet filter {
         ip6 saddr @bastion_ipv6 tcp dport @trap_tcp_ports reject with tcp reset
 
         meta nfproto ipv4 tcp dport @trap_tcp_ports limit rate 10/minute log prefix "nft-trap-ban: "
-        meta nfproto ipv4 tcp dport @trap_tcp_ports add @banned_ips { ip saddr timeout 8m } reject with tcp reset
+        meta nfproto ipv4 tcp dport @trap_tcp_ports add @banned_ips { ip saddr timeout 1h } reject with tcp reset
         meta nfproto ipv6 tcp dport @trap_tcp_ports limit rate 10/minute log prefix "nft-trap-ban: "
-        meta nfproto ipv6 tcp dport @trap_tcp_ports add @banned_ipv6 { ip6 saddr timeout 8m } reject with tcp reset
+        meta nfproto ipv6 tcp dport @trap_tcp_ports add @banned_ipv6 { ip6 saddr timeout 1h } reject with tcp reset
 {% endif %}{% if enable_public_udp %}
         udp dport @public_udp_ports accept
 {% endif %}

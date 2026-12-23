@@ -110,7 +110,7 @@ sudo ./deploy/scripts/e2e-verify.sh /etc/nftables.conf
 - **Default Policy**: `policy drop` pada chain `input` dan `forward`; `policy accept` pada chain `output`.
 - **Akses SSH & Port Knocking**: Whitelist `staff_ips`, `office_ips`, `bastion_ips` (IPv4/IPv6) dan port knocking (`SSH_KNOCK_PORT` → `knock_allowed_ips` 1 jam).
 - **Monitoring & Layanan Internal**: Pembatasan `metrics_tcp_ports`/`SNMP_PORT` untuk `monitoring_ips` dan `internal_tcp_ports` untuk `internal_client_ips` (dengan audit log `nft-internal-deny:`).
-- **Port Trap / Auto-Ban**: Percobaan akses ke `trap_tcp_ports` otomatis memblokir IP selama 8 menit (`banned_ips`/`banned_ipv6`, log `nft-trap-ban:`).
+- **Port Trap / Auto-Ban**: Percobaan akses ke `trap_tcp_ports` otomatis memblokir IP selama 1 jam (`banned_ips`/`banned_ipv6`, log `nft-trap-ban:`).
 
 ## Pengembangan & Pengujian (Rootless & Offline)
 
